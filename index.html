@@ -476,14 +476,31 @@
       }
 
       // Box3.setFromObject() ignores bones, which can make a character look 100 times too big or small.
-      // Hidden parts do not count, unless everything is hidden.
-      function getModelBox(THREE, object, withHidden = false) {
-        const box = new THREE.Box3();
+      // Games keep things far away until they are needed. Those do not count: with them,
+      // the rest of the scene would be too small to see.
+      function joinBoxes(THREE, boxes) {
+        const join = (list) => list.reduce((all, box) => all.union(box), new THREE.Box3());
+        if (boxes.length < 4) return join(boxes);
+        const centers = boxes.map((box) => box.getCenter(new THREE.Vector3()));
+        const median = (axis) => centers.map((center) => center[axis]).sort((a, b) => a - b)[centers.length >> 1];
+        const middle = new THREE.Vector3(median('x'), median('y'), median('z'));
+        const sorted = boxes
+          .map((box, i) => ({ box, distance: centers[i].distanceTo(middle) }))
+          .sort((a, b) => a.distance - b.distance);
+        const half = join(sorted.slice(0, Math.ceil(sorted.length / 2)).map(({ box }) => box));
+        const limit = half.getSize(new THREE.Vector3()).length() * 3;
+        return join(sorted.filter(({ distance }) => distance <= limit).map(({ box }) => box));
+      }
+
+      // Hidden parts and points do not count, unless there is nothing else: a sky of stars
+      // around a scene would make the scene itself tiny.
+      function getModelBox(THREE, object, withAll = false) {
         const point = new THREE.Vector3();
+        let box;
         object.updateMatrixWorld(true);
         const addPart = (part) => {
           const position = part.geometry && part.geometry.attributes.position;
-          if (!position) return;
+          if (!position || (part.isPoints && !withAll)) return;
           if (!part.isSkinnedMesh) {
             part.geometry.computeBoundingBox();
             box.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrixWorld));
@@ -495,9 +512,19 @@
             box.expandByPoint(point.applyMatrix4(part.matrixWorld));
           }
         };
+        // The objects of the scene are below one or more groups of the exporter.
         // The object itself can still be hidden while it is measured.
-        object.children.forEach((child) => withHidden ? child.traverse(addPart) : child.traverseVisible(addPart));
-        return box.isEmpty() && !withHidden ? getModelBox(THREE, object, true) : box;
+        let objects = object.children;
+        while (objects.length === 1 && !objects[0].geometry && objects[0].children.length) objects = objects[0].children;
+        const boxes = [];
+        objects.forEach((child) => {
+          box = new THREE.Box3();
+          if (withAll) child.traverse(addPart);
+          else child.traverseVisible(addPart);
+          if (!box.isEmpty()) boxes.push(box);
+        });
+        if (!boxes.length && !withAll) return getModelBox(THREE, object, true);
+        return joinBoxes(THREE, boxes);
       }
 
       const MODEL_DISTANCE = 2.4;
