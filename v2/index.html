@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Blockzie AR Viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.167.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.167.0/examples/jsm/"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="./viewer.css">
+</head>
+<body>
+  <video id="camera" autoplay muted playsinline hidden></video>
+  <canvas id="canvas"></canvas>
+
+  <div id="overlay">
+    <div id="touch"></div>
+    <div id="status" role="status">Loading 3D model...</div>
+    <button id="exit" type="button" hidden aria-label="Exit AR">&times;</button>
+
+    <div id="info" hidden></div>
+
+    <section id="story" hidden>
+      <div id="story-count"></div>
+      <h2 id="story-title"></h2>
+      <p id="story-text"></p>
+      <div class="row">
+        <button id="story-back" type="button">Back</button>
+        <button id="story-sound" type="button">Listen</button>
+        <button id="story-next" type="button" class="primary">Next</button>
+      </div>
+    </section>
+
+    <div id="tools" class="row" hidden>
+      <button id="tool-drag" type="button">Drag: Move</button>
+      <button id="tool-smaller" type="button" aria-label="Smaller">&minus;</button>
+      <button id="tool-bigger" type="button" aria-label="Bigger">+</button>
+      <button id="tool-stand" type="button" hidden>Stand / Lay</button>
+      <button id="tool-reset" type="button">Reset</button>
+    </div>
+  </div>
+
+  <main id="start">
+    <div class="card">
+      <h1 id="title">AR Experience</h1>
+      <p id="description"></p>
+      <button id="start-room" type="button" class="primary" disabled>Place in my room</button>
+      <a id="start-ios" rel="ar" class="button primary" hidden><img alt="" width="1" height="1">Place in my room (iPhone)</a>
+      <button id="start-image" type="button" disabled>Scan marker / image</button>
+      <button id="start-preview" type="button" disabled>3D preview</button>
+      <p id="support"></p>
+    </div>
+  </main>
+
+  <script type="module" src="./viewer.js"></script>
+</body>
+</html>
