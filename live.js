@@ -15,7 +15,11 @@
   // Longest side of the scene in the units of the #model entity.
   const FIT_SIZE = 5;
 
-  const start = (entity) => {
+  /**
+   * @param {object} entity the A-Frame entity that gets the scene
+   * @param {{getBox: Function, onSize: Function}} view measures a model; is told the size of the scene
+   */
+  const start = (entity, { getBox, onSize }) => {
     const THREE = window.AFRAME.THREE;
     const fit = new THREE.Group();
     entity.setObject3D('live', fit);
@@ -66,17 +70,14 @@
 
     // Only the first model sets the size, so that the scene does not jump later.
     const fitModel = (model) => {
-      const box = new THREE.Box3();
-      model.updateMatrixWorld(true);
-      model.traverse((part) => {
-        if (part.geometry) box.expandByObject(part);
-      });
+      const box = getBox(model);
       if (box.isEmpty()) return;
       const size = box.getSize(new THREE.Vector3());
       const scale = FIT_SIZE / Math.max(size.x, size.y, size.z, 0.001);
       fit.scale.setScalar(scale);
       fit.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-scale);
       isFitted = true;
+      onSize(size.multiplyScalar(scale));
     };
 
     const showModel = (model) => {
@@ -206,25 +207,6 @@
     const position = new THREE.Vector3();
     const quaternion = new THREE.Quaternion();
     const scale = new THREE.Vector3();
-    // AR.js uses the shape of the camera picture for the 3D camera. On an upright
-    // screen that makes everything look too tall, so use the shape of the screen.
-    // The scene hangs on the camera, so nothing shifts.
-    const fixProportions = () => {
-      const { camera, canvas } = entity.sceneEl;
-      if (!camera || !canvas || !canvas.clientWidth) return;
-      const elements = camera.projectionMatrix.elements;
-      const wanted = elements[5] * canvas.clientHeight / canvas.clientWidth;
-      elements[0] = wanted;
-      // The range of AR.js starts so close that a road on grass would flicker.
-      const near = 0.1;
-      const far = 100;
-      elements[10] = -(far + near) / (far - near);
-      elements[14] = -2 * far * near / (far - near);
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-    };
-    // Right before drawing, because AR.js can set its own values in every frame.
-    entity.sceneEl.object3D.onBeforeRender = fixProportions;
-
     let before = performance.now();
     const animate = (now) => {
       requestAnimationFrame(animate);
