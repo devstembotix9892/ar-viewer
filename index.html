@@ -365,6 +365,13 @@
         });
       }
 
+      // Turn the model around its own upright axis first and tilt it after that, so it never
+      // leans sideways. A-Frame puts its own order back every time the attribute is set.
+      function rotateModel(rotation) {
+        modelEntity.setAttribute('rotation', rotation);
+        modelEntity.object3D.rotation.order = 'XYZ';
+      }
+
       function zoomModel(dz) {
         if (!modelEntity) return;
         const pos = modelEntity.getAttribute('position');
@@ -464,13 +471,23 @@
 
       // AR.js uses the shape of the camera picture for the 3D camera, which makes a model look
       // too tall on an upright screen. Use the shape of the screen, as live.js does.
-      function fixProportions() {
+      // Things that nearly touch, such as a road on grass, need a depth range close around the model.
+      let modelRadius = 0;
+
+      function fixCamera() {
         const { camera, canvas } = scene;
         if (!camera || !canvas || !canvas.clientWidth) return;
         const elements = camera.projectionMatrix.elements;
         const wanted = elements[5] * canvas.clientHeight / canvas.clientWidth;
-        if (Math.abs(elements[0] - wanted) < 0.0001) return;
         elements[0] = wanted;
+        if (modelRadius) {
+          // Room for animations that leave the place where the model started.
+          const distance = -modelEntity.object3D.position.z;
+          const near = Math.max(0.05, distance - modelRadius * 2);
+          const far = Math.max(near + 1, distance + modelRadius * 20);
+          elements[10] = -(far + near) / (far - near);
+          elements[14] = -2 * far * near / (far - near);
+        }
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       }
 
@@ -492,16 +509,17 @@
           // Rotate around the middle of the model.
           mesh.position.sub(box.getCenter(new THREE.Vector3()));
           scale = 0.8 / Math.max(size.x, size.y, size.z, 0.0001);
+          modelRadius = size.length() / 2 * scale;
         }
 
         document.querySelector('[camera]').object3D.add(modelObj);
         centerPosition = { x: 0, y: 0, z: -2.4 };
         modelEntity.setAttribute('position', centerPosition);
-        modelEntity.setAttribute('rotation', '15 0 0');
+        rotateModel({ x: 15, y: 0, z: 0 });
         modelEntity.setAttribute('scale', { x: scale, y: scale, z: scale });
         modelEntity.setAttribute('visible', 'true');
         // Right before drawing, because AR.js can set its own values in every frame.
-        scene.object3D.onBeforeRender = fixProportions;
+        scene.object3D.onBeforeRender = fixCamera;
       }
 
       function buildLiveIndex() {
@@ -631,8 +649,8 @@
           const dx = newTouch.x - lastTouch.x;
           const dy = newTouch.y - lastTouch.y;
           // Horizontal drag rotates around Y, vertical drag around X.
-          modelEntity.setAttribute('rotation', {
-            x: lastRotation.x - dy * 0.3,
+          rotateModel({
+            x: Math.max(-90, Math.min(90, lastRotation.x + dy * 0.3)),
             y: lastRotation.y + dx * 0.3,
             z: lastRotation.z
           });
@@ -644,13 +662,15 @@
           const newDistance = Math.sqrt(dx * dx + dy * dy);
           const dz = (lastDistance - newDistance) / 200; // scale factor for zoom
           zoomModel(dz);
-          // Z rotation (two-finger rotate)
+          // Two fingers that turn also turn the model
           const newAngle = Math.atan2(dy, dx);
-          const dAngle = (newAngle - lastAngle) * (180 / Math.PI); // radians to degrees
-          modelEntity.setAttribute('rotation', {
+          let dAngle = (newAngle - lastAngle) * (180 / Math.PI); // radians to degrees
+          if (dAngle > 180) dAngle -= 360;
+          if (dAngle < -180) dAngle += 360;
+          rotateModel({
             x: lastRotation.x,
-            y: lastRotation.y,
-            z: lastRotation.z + dAngle
+            y: lastRotation.y - dAngle,
+            z: lastRotation.z
           });
           lastDistance = newDistance;
           lastAngle = newAngle;
@@ -748,10 +768,8 @@
         return;
       }
 
-      // Only a live scene still waits for the marker.
-      marker.addEventListener('markerFound', () => {
-
-  if (placed || !getLiveStatus) return;
+      // The QR code was already scanned to open this page, so a live scene does not wait for the marker.
+      const placeLiveScene = () => {
 
         const modelObj = modelEntity.object3D;
 
@@ -760,7 +778,7 @@
         modelEntity.setAttribute('position', '0 -0.10 -2.4');
         modelEntity.setAttribute('scale', '0.18 0.18 0.18');
         // A live scene is seen from its front, a little from above.
-        modelEntity.setAttribute('rotation', '15 0 0');
+        rotateModel({ x: 15, y: 0, z: 0 });
         modelEntity.setAttribute('visible', 'true');
         centerPosition = { x: 0, y: -0.10, z: -2.4 };
 
@@ -768,7 +786,12 @@
         marker.object3D.visible = false;
 
         placed = true;
-});
+      };
+      if (getLiveStatus) {
+        // Before that, A-Frame would hang the model on the marker again.
+        if (modelEntity.hasLoaded) placeLiveScene();
+        else modelEntity.addEventListener('loaded', placeLiveScene, { once: true });
+      }
     });
 
     

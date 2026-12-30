@@ -208,14 +208,18 @@
     const scale = new THREE.Vector3();
     // AR.js uses the shape of the camera picture for the 3D camera. On an upright
     // screen that makes everything look too tall, so use the shape of the screen.
-    // The scene hangs on the camera after the marker was found, so nothing shifts.
+    // The scene hangs on the camera, so nothing shifts.
     const fixProportions = () => {
       const { camera, canvas } = entity.sceneEl;
       if (!camera || !canvas || !canvas.clientWidth) return;
       const elements = camera.projectionMatrix.elements;
       const wanted = elements[5] * canvas.clientHeight / canvas.clientWidth;
-      if (Math.abs(elements[0] - wanted) < 0.0001) return;
       elements[0] = wanted;
+      // The range of AR.js starts so close that a road on grass would flicker.
+      const near = 0.1;
+      const far = 100;
+      elements[10] = -(far + near) / (far - near);
+      elements[14] = -2 * far * near / (far - near);
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     };
     // Right before drawing, because AR.js can set its own values in every frame.
@@ -236,14 +240,14 @@
     };
     requestAnimationFrame(animate);
 
-    /** @param {boolean} isPlaced false while the marker was not found yet */
+    /** @param {boolean} isPlaced false until the scene is in front of the camera */
     return (isPlaced) => {
       if (stopped) return 'The computer stopped sharing';
       if (!client.connected) return 'Connecting...';
       if (Date.now() - lastMessageAt > SILENCE_MS) return 'Waiting for the computer...';
       if (failed) return '⚠️ Failed to load model.';
       if (loading) return '⏳ Loading 3D scene...';
-      if (!isPlaced) return '📸 Point your camera at the Blockzie marker';
+      if (!isPlaced) return 'Starting...';
       return playing ? '🟢 Live' : 'Press Run on the computer';
     };
   };
