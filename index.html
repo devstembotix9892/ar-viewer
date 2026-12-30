@@ -440,6 +440,70 @@
         };
       }
 
+      // Box3.setFromObject() ignores bones, which can make a character look 100 times too big or small.
+      function getModelBox(THREE, object) {
+        const box = new THREE.Box3();
+        const point = new THREE.Vector3();
+        object.updateMatrixWorld(true);
+        object.traverse((part) => {
+          const position = part.geometry && part.geometry.attributes.position;
+          if (!position) return;
+          if (!part.isSkinnedMesh) {
+            part.geometry.computeBoundingBox();
+            box.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrixWorld));
+            return;
+          }
+          const step = Math.ceil(position.count / 1000);
+          for (let i = 0; i < position.count; i += step) {
+            part.boneTransform(i, point);
+            box.expandByPoint(point.applyMatrix4(part.matrixWorld));
+          }
+        });
+        return box;
+      }
+
+      // AR.js uses the shape of the camera picture for the 3D camera, which makes a model look
+      // too tall on an upright screen. Use the shape of the screen, as live.js does.
+      function fixProportions() {
+        const { camera, canvas } = scene;
+        if (!camera || !canvas || !canvas.clientWidth) return;
+        const elements = camera.projectionMatrix.elements;
+        const wanted = elements[5] * canvas.clientHeight / canvas.clientWidth;
+        if (Math.abs(elements[0] - wanted) < 0.0001) return;
+        elements[0] = wanted;
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
+
+      // Any model, big or small, appears whole in the middle of the screen.
+      function showModelInFrontOfCamera() {
+        const THREE = window.AFRAME.THREE;
+        const modelObj = modelEntity.object3D;
+        const mesh = modelEntity.getObject3D('mesh');
+
+        // Without a parent and a transform of its own, the box is in the model's own space.
+        if (modelObj.parent) modelObj.parent.remove(modelObj);
+        modelObj.position.set(0, 0, 0);
+        modelObj.rotation.set(0, 0, 0);
+        modelObj.scale.set(1, 1, 1);
+        const box = getModelBox(THREE, modelObj);
+        let scale = 0.18;
+        if (!box.isEmpty()) {
+          const size = box.getSize(new THREE.Vector3());
+          // Rotate around the middle of the model.
+          mesh.position.sub(box.getCenter(new THREE.Vector3()));
+          scale = 0.8 / Math.max(size.x, size.y, size.z, 0.0001);
+        }
+
+        document.querySelector('[camera]').object3D.add(modelObj);
+        centerPosition = { x: 0, y: 0, z: -2.4 };
+        modelEntity.setAttribute('position', centerPosition);
+        modelEntity.setAttribute('rotation', '15 0 0');
+        modelEntity.setAttribute('scale', { x: scale, y: scale, z: scale });
+        modelEntity.setAttribute('visible', 'true');
+        // Right before drawing, because AR.js can set its own values in every frame.
+        scene.object3D.onBeforeRender = fixProportions;
+      }
+
       function buildLiveIndex() {
         objectByUuid.clear();
         objectByNameType.clear();
@@ -636,10 +700,13 @@
         modelEntity.setAttribute('visible', viewportMode ? 'true' : 'false');
         modelEntity.setAttribute('animation-mixer', 'clip: *; loop: repeat');
         frameModelInEditorViewport();
-        instructions.textContent = viewportMode
-          ? 'Editor viewport. Use touch to rotate and buttons to move.'
-          : '📸 Point your camera at the Blockzie marker';
-
+        if (viewportMode) {
+          instructions.textContent = 'Editor viewport. Use touch to rotate and buttons to move.';
+        } else {
+          // The QR code was already scanned to open this page, so do not ask for the marker again.
+          showModelInFrontOfCamera();
+          instructions.textContent = 'Drag to rotate, pinch to zoom.';
+        }
       });
 
    
@@ -681,9 +748,10 @@
         return;
       }
 
+      // Only a live scene still waits for the marker.
       marker.addEventListener('markerFound', () => {
 
-  if (placed) return;
+  if (placed || !getLiveStatus) return;
 
         const modelObj = modelEntity.object3D;
 
@@ -692,7 +760,7 @@
         modelEntity.setAttribute('position', '0 -0.10 -2.4');
         modelEntity.setAttribute('scale', '0.18 0.18 0.18');
         // A live scene is seen from its front, a little from above.
-        modelEntity.setAttribute('rotation', getLiveStatus ? '15 0 0' : '0 90 0');
+        modelEntity.setAttribute('rotation', '15 0 0');
         modelEntity.setAttribute('visible', 'true');
         centerPosition = { x: 0, y: -0.10, z: -2.4 };
 
@@ -700,7 +768,6 @@
         marker.object3D.visible = false;
 
         placed = true;
-        if (!getLiveStatus) instructions.textContent = 'Model placed. Pattern no longer required until restart.';
 });
     });
 
