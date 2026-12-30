@@ -17,9 +17,10 @@
 
   /**
    * @param {object} entity the A-Frame entity that gets the scene
-   * @param {{getBox: Function, onSize: Function}} view measures a model; is told the size of the scene
+   * @param {{getBox: Function, onSize: Function, onBackground: Function}} view measures a model;
+   *   is told the size and the background of the scene
    */
-  const start = (entity, { getBox, onSize }) => {
+  const start = (entity, { getBox, onSize, onBackground }) => {
     const THREE = window.AFRAME.THREE;
     const fit = new THREE.Group();
     entity.setObject3D('live', fit);
@@ -32,6 +33,12 @@
     let playing = false;
     let stopped = false;
     let lastMessageAt = 0;
+    let picture = null; // the background that came with the model
+    let color = null; // null: use the picture, -1: no background
+    const showBackground = () => {
+      if (color === null) onBackground(picture);
+      else onBackground(color < 0 ? null : { color });
+    };
     let targets = new Map();
     let objects = new Map();
 
@@ -88,7 +95,10 @@
       objects = new Map();
       root = model;
       if (!model) return;
+      picture = null;
       model.traverse((part) => {
+        const { background } = part.userData;
+        if (background && background.image) picture = background;
         if (part.material) {
           // The loader shares one material between objects, but each needs its own colour.
           part.material = part.material.clone();
@@ -109,6 +119,7 @@
       });
       if (!isFitted) fitModel(model);
       fit.add(model);
+      showBackground();
     };
 
     const loadModel = (url, wanted, attempt) => {
@@ -173,6 +184,11 @@
         if (wasHidden) snap(object, values);
       });
       if ('p' in message) playing = message.p === 1;
+      if ('b' in message && message.b !== color) {
+        color = Number.isInteger(message.b) ? message.b : null;
+        // The first background comes together with the model.
+        if (root) showBackground();
+      }
     };
 
     const phoneId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16)).join('');

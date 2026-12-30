@@ -42,6 +42,13 @@
       margin: 0 !important;
       object-fit: cover;
     }
+    /* Between the camera picture and the 3D scene. */
+    #scene-background {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-position: center;
+    }
     #instructions {
       position: absolute;
       top: max(12px, env(safe-area-inset-top));
@@ -196,6 +203,20 @@
       letter-spacing: 0.02em;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
     }
+    #background-toggle {
+      position: fixed;
+      top: calc(max(12px, env(safe-area-inset-top)) + 46px);
+      right: 12px;
+      z-index: 35;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    [hidden] { display: none !important; }
     body.editor-viewport-mode {
       background:
         linear-gradient(180deg, rgba(70, 156, 219, 0.82) 0%, rgba(238, 246, 255, 0.78) 54%, rgba(255, 202, 91, 0.72) 100%);
@@ -254,8 +275,10 @@
   </style>
 </head>
 <body>
+  <div id="scene-background" hidden></div>
   <div id="instructions">Loading AR Viewer...</div>
   <button id="mode-toggle" type="button">Editor View</button>
+  <button id="background-toggle" type="button" hidden>Show Camera</button>
   <div id="controls-wrapper" class="glass-controls new-controls-layout">
     <div class="side-zoom-btn">
       <button id="btn-zoom-in" class="glass-btn round-btn zoom-side-btn" title="Zoom In">+</button>
@@ -527,6 +550,66 @@
         return joinBoxes(THREE, boxes);
       }
 
+      // The background of the editor hides the camera picture until the button is pressed.
+      const backgroundEl = document.getElementById('scene-background');
+      const backgroundToggle = document.getElementById('background-toggle');
+      let isBackgroundOn = true;
+      let hasBackground = false;
+      let sky = null; // a ball around everything for a 360 degree picture
+      let skyRotation = 0;
+
+      function updateBackground() {
+        backgroundEl.hidden = !hasBackground || !isBackgroundOn;
+        backgroundToggle.hidden = !hasBackground || viewportMode;
+        backgroundToggle.textContent = isBackgroundOn ? 'Show Camera' : 'Show Background';
+        if (sky) sky.visible = isBackgroundOn;
+      }
+
+      function setBackground(background) {
+        const THREE = window.AFRAME.THREE;
+        if (sky) {
+          sky.parent.remove(sky);
+          sky.geometry.dispose();
+          sky.material.map.dispose();
+          sky.material.dispose();
+          sky = null;
+        }
+        const { color, image, isSphere, isStretched, rotation } = background || {};
+        const isPicture = typeof image === 'string' && /^data:image\/jpeg;base64,[\w+/=]+$/.test(image);
+        hasBackground = isPicture || Number.isInteger(color);
+        backgroundEl.style.backgroundColor = Number.isInteger(color) ? `#${color.toString(16).padStart(6, '0')}` : '';
+        backgroundEl.style.backgroundImage = isPicture ? `url(${image})` : '';
+        backgroundEl.style.backgroundSize = isStretched ? '100% 100%' : 'cover';
+        if (isPicture && isSphere && !viewportMode) {
+          const map = new THREE.TextureLoader().load(image);
+          map.wrapS = THREE.RepeatWrapping;
+          map.offset.x = 0.5; // three.js starts such a picture on the other side
+          sky = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 48, 24).scale(-1, 1, 1),
+            new THREE.MeshBasicMaterial({ map, depthTest: false, depthWrite: false })
+          );
+          sky.renderOrder = -1;
+          sky.frustumCulled = false;
+          skyRotation = rotation || 0;
+          document.querySelector('[camera]').object3D.add(sky);
+        }
+        updateBackground();
+      }
+
+      // The sky turns together with the scene.
+      function turnSky(near, far) {
+        if (!sky) return;
+        sky.quaternion.copy(modelEntity.object3D.quaternion);
+        sky.rotateY(skyRotation);
+        sky.scale.setScalar((near + far) / 2);
+        sky.updateMatrixWorld(true);
+      }
+
+      backgroundToggle.addEventListener('click', () => {
+        isBackgroundOn = !isBackgroundOn;
+        updateBackground();
+      });
+
       const MODEL_DISTANCE = 2.4;
       const MODEL_TILT = 15;
       let modelSize = null; // without the scale of the model entity
@@ -574,6 +657,7 @@
           near = Math.max(0.05, distance - radius * 2);
           far = Math.max(near + 1, distance + radius * 20);
         }
+        turnSky(near, far);
         elements[10] = -(far + near) / (far - near);
         elements[14] = -2 * far * near / (far - near);
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -777,6 +861,7 @@
       // Opened from "Live on phone" in Blockzie: the scene comes from live.js.
       const getLiveStatus = window.BlockzieLive ? window.BlockzieLive.start(modelEntity, {
         getBox: (model) => getModelBox(window.AFRAME.THREE, model),
+        onBackground: setBackground,
         onSize: (size) => {
           if (viewportMode) return;
           modelSize = size;
@@ -813,6 +898,11 @@
         console.log('✅ Model successfully loaded');
         modelEntity.setAttribute('visible', viewportMode ? 'true' : 'false');
         modelEntity.setAttribute('animation-mixer', 'clip: *; loop: repeat');
+        let background = null;
+        modelEntity.getObject3D('mesh').traverse((part) => {
+          background = background || part.userData.background;
+        });
+        setBackground(background);
         frameModelInEditorViewport();
         if (viewportMode) {
           instructions.textContent = 'Editor viewport. Use touch to rotate and buttons to move.';
